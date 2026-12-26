@@ -1,5 +1,6 @@
 """Score committed hardware predictions without refitting; retain session identity."""
 import argparse
+from bisect import bisect_right
 from collections import defaultdict
 import csv
 import datetime
@@ -23,6 +24,24 @@ FIELDS=['run_id','model','workload','prefix_tokens','turn_tokens']
 def reason_mask(value):
     try:return int(value,16)
     except (ValueError,TypeError):return None
+
+
+def match_samples(samples, trials):
+    """Keep each sample once if it falls in any closed trial interval."""
+    starts, ends = [], []
+    for start, end in sorted((r['wall_start_unix'], r['wall_end_unix']) for r in trials):
+        if ends and start <= ends[-1]:
+            ends[-1] = max(ends[-1], end)
+        else:
+            starts.append(start)
+            ends.append(end)
+    matched = []
+    for sample in samples:
+        stamp = sample['timestamp_unix']
+        index = bisect_right(starts, stamp) - 1
+        if index >= 0 and stamp <= ends[index]:
+            matched.append(sample)
+    return matched
 
 
 def archived_rows(ledger,source=None):
@@ -211,11 +230,11 @@ def analyze(source=None):
                  cold_physical_disk_verified=False,
                  interpretation='local-file API timings; advisory eviction and virtualized counters cannot establish cold physical disk access')
         trials=[r for r in raw if r['kind']=='measurement' and r['run_id']==run_id]
-        active=[s for s in samples if any(r['wall_start_unix']<=s['timestamp_unix']<=r['wall_end_unix'] for r in trials)]
+        active=match_samples(samples,trials)
         by_condition={}
         for condition in sorted({r['condition'] for r in trials}):
             selected=[r for r in trials if r['condition']==condition]
-            matched=[s for s in samples if any(r['wall_start_unix']<=s['timestamp_unix']<=r['wall_end_unix'] for r in selected)]
+            matched=match_samples(samples,selected)
             if matched:by_condition[condition]=dict(samples=len(matched),median_sm_mhz=statistics.median(s['clocks.sm'] for s in matched),
                     sm_range_mhz=[min(s['clocks.sm'] for s in matched),max(s['clocks.sm'] for s in matched)],
                     software_power_cap_samples=sum(bool(reason_mask(s.get('throttle_reasons'))&4) for s in matched if reason_mask(s.get('throttle_reasons')) is not None),

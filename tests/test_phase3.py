@@ -8,6 +8,17 @@ sys.path.insert(0,str(ROOT/'scripts'))
 sys.path.insert(0,str(ROOT/'kernels/phase3'))
 from provenance import adapt,functions,matches_gpu
 from predict_phase3 import fit,evaluate
+from analyze_phase3 import match_samples
+
+
+class TelemetryMatching(unittest.TestCase):
+    def test_closed_intervals_preserve_sample_order_and_multiplicity(self):
+        samples = [dict(timestamp_unix=t) for t in (9, 0, 3, 1, 3, 5, 6, 7, 8, 10)]
+        trials = [dict(wall_start_unix=a, wall_end_unix=b)
+                  for a, b in ((8, 9), (1, 5), (3, 4), (4, 6), (5, 5))]
+        self.assertEqual(match_samples(samples, trials),
+                         [samples[i] for i in (0, 2, 3, 4, 5, 6, 8)])
+        self.assertEqual(match_samples(samples, []), [])
 
 
 class FrozenReference(unittest.TestCase):
